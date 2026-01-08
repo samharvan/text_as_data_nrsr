@@ -1,0 +1,373 @@
+\documentclass[11pt,a4paper]{article}
+
+% Packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage[numbers]{natbib}
+\usepackage{geometry}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+
+\geometry{margin=2.5cm}
+
+% Code listing style
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10}
+}
+
+\title{Comparing Large Language Models for Political Entity Extraction:\\
+A Methodological Evaluation Using Slovak Parliamentary Speeches}
+
+\author{Samuel Harvan}
+
+\date{January 8th 2025}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This study compares three large language models (LLMs) for extracting political actor mentions from parliamentary speech data. Using 200 speeches by Robert Fico from the Slovak National Council, I evaluate GPT-4o-mini, GPT-4.1-mini, and GPT-4.1-nano on hallucination rates and mention resolution. I use quote validation as a proxy for ground-truth evaluation: if the model cannot provide a verbatim quote from the source text, the extraction is likely fabricated. Results show hallucination rates ranging from 7\% to 27\% across models, indicating that model choice matters for extraction reliability.
+\end{abstract}
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+Large language models (LLMs) are increasingly used for automated text analysis in social science research \citep{grimmer2022}. They can extract structured information from unstructured text, making them useful for named entity recognition, sentiment analysis, and relationship extraction. Crucially, a general LLM can be used for a plethora of tasks "out-of-the-box", only using the system and user prompts to guide a model into tasks, where it squares up to purpose-built or even fine-tuned NLP tools \citep{kopcan2025}. Moreover, smaller "mini" and "nano" model variants now offer comparable capabilities at a fraction of the cost of flagship models, with pricing differences of 10-100x \citep{openaipricing}, making large-scale text analysis increasingly accessible. However, LLMs can also ``hallucinate'': they sometimes generate plausible, but fabricated information not present in the source text \citep{openai2023}.
+
+For political science applications, hallucination poses a real problem. When extracting mentions of political actors from parliamentary speeches, fabricated names or misattributed quotes could produce incorrect conclusions about political networks or discourse patterns. This poses a problem that is unique to LLMs and has to be dealt with accordingly. As it is a new and burgeoning field, few studies have systematically compared hallucination rates across LLM models, so researchers lack empirical guidance on model selection. This is particularly evident in lower-resource languages like Slovak, where LLMs are both capable of understanding it decently, yet might be more prone to hallucination.
+
+\subsection{Research Question and Objectives}
+
+This study addresses the following methodological research question:
+
+\begin{quote}
+\textit{How do different LLM models compare in accuracy, hallucination rate, and entity resolution performance for extracting political actor mentions from parliamentary speeches?}
+\end{quote}
+
+My specific objectives are:
+\begin{enumerate}
+    \item Compare three LLM models (GPT-4o-mini, GPT-4.1-mini, GPT-4.1-nano) on the same extraction task
+    \item Introduce and validate a quote-based method for detecting hallucinations without manual annotation
+    \item Provide practical recommendations for researchers selecting LLMs for political text analysis
+\end{enumerate}
+
+This study responds to calls for rigorous evaluation of computational methods in social science \citep{grimmer2022} by providing empirical data on model performance differences.
+
+% =============================================================================
+\section{Methods}
+% =============================================================================
+
+\subsection{Data}
+
+I use SVKCorp, a publicly available corpus of parliamentary debates from the Slovak National Council (\textit{N\'{a}rodn\'{a} rada Slovenskej republiky}) \citep{mochtak2022}. The corpus contains 375,024 speeches from 893 unique speakers across seven complete parliamentary terms (1994--2020), compiled from the Slovak Parliament's official online database. The dataset is available under a Creative Commons CC-BY-4.0 license.
+
+For this study, I randomly sampled N=200 speeches from a single speaker: Robert Fico, a dominant figure in Slovak politics who served as Prime Minister three times (2006--2010, 2012--2018, 2023--present) and leads the SMER-SD party. Focusing on a single prolific speaker controls for individual speaking style while providing sufficient volume for model comparison. From 1,174 available Fico speeches with substantive content (>100 characters), I randomly sampled 200 using a fixed seed (42) for reproducibility. Due to random sampling, the sample spans 1994--2017 rather than the full database range. Table~\ref{tab:sample} summarizes the sample characteristics.
+
+\begin{table}[H]
+\centering
+\caption{Sample characteristics (N=200 speeches)}
+\label{tab:sample}
+\begin{tabular}{lr}
+\toprule
+\textbf{Characteristic} & \textbf{Value} \\
+\midrule
+Date range & 1994-11-03 to 2017-12-07 \\
+Parliamentary terms & 1--7 (all terms) \\
+Mean speech length (chars) & 3,060 \\
+Median speech length (chars) & 872 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Extraction Pipeline}
+
+The extraction pipeline uses the OpenAI Batch API to process speeches through three LLM models:
+
+\begin{enumerate}
+    \item \textbf{GPT-4o-mini}: The cost-efficient baseline model from OpenAI's GPT-4o family
+    \item \textbf{GPT-4.1-mini}: A newer architecture optimized for structured output tasks
+    \item \textbf{GPT-4.1-nano}: The smallest and most cost-efficient model in the 4.1 series
+\end{enumerate}
+
+All models received identical inputs: the same 200 speeches, processed with the same prompt (version 3), at temperature 0.0 for deterministic output.
+
+\subsubsection{Prompt Design}
+
+The extraction prompt instructs models to identify mentions of political actors in parliamentary speech text. The prompt accepts several mention types: surname-only references (e.g., "Fico"), full names, political party names, institutional references, and legislation mentions. For each mention, the model classifies the referenced person as an MP, government member, or unknown.
+
+A key design choice is requiring verbatim quote extraction. For each mention, the model must provide a 30--80 character quote from the original speech that contains the mention. This serves two purposes: it grounds the extraction in the source text and provides a mechanism for hallucination detection (described below). The prompt also asks for valence detection, classifying each mention as positive (+1), neutral (0), or negative (-1) based on context.
+
+To reduce fabrication, the prompt includes explicit hallucination prevention instructions. Models are told not to infer first names from their training data if the speech only contains a surname. The prompt enforces JSON output format with structured fields for each mention, enabling automated parsing and validation.
+
+\subsection{Evaluation Metrics}
+
+I evaluate model performance on three dimensions:
+
+\subsubsection{Quote Validation (Hallucination Detection)}
+
+For each extracted mention, the model must provide a verbatim quote from the original speech. I then validate each quote by searching for the exact string in the source text. A quote is classified as \textit{valid} if the string appears in the original speech, \textit{hallucinated} if the quote text cannot be found (indicating the model fabricated it), or \textit{missing} if no quote was provided.
+
+The \textit{hallucination rate} is calculated as the proportion of hallucinated quotes among all extracted mentions:
+\[
+\text{Hallucination Rate} = \frac{\text{Hallucinated Quotes}}{\text{Total Mentions}}
+\]
+
+This metric provides a practical ground-truth proxy without requiring manual annotation. The logic is simple: if a model claims to have found a mention in a specific quote, but that quote does not exist in the source text, the extraction is unreliable. While this approach cannot detect all types of errors (e.g., correctly quoted but misinterpreted mentions), it provides a lower bound on extraction quality.
+
+\subsubsection{Mention Resolution}
+
+Extracted mentions are resolved to parliamentary member IDs using a gazetteer of 893 MPs from the SVKCorp database. The resolution process attempts multiple matching strategies in sequence. First, exact matching looks for full name matches against database records. If the extracted mention contains both first and last name and matches a single MP, resolution succeeds. Second, surname matching handles cases where only a surname is extracted. If that surname is unique in the database (only one MP has it), the mention resolves to that person. Third, context-based disambiguation handles ambiguous surnames shared by multiple MPs. The resolver uses additional context from the extraction (party affiliation, date of speech, mentioned role) to narrow down candidates.
+
+The \textit{resolution rate} measures the proportion of mentions successfully linked to a specific MP:
+\[
+\text{Resolution Rate} = \frac{\text{Resolved Mentions}}{\text{Total Mentions}}
+\]
+
+Unresolved mentions include ambiguous cases (e.g., common surnames like "Kov\'{a}\v{c}" shared by multiple MPs) and references to non-MPs (journalists, foreign politicians, historical figures).
+
+\subsubsection{Cost Efficiency}
+
+I calculate cost per 1,000 mentions extracted using OpenAI Batch API pricing (50\% discount from standard rates).
+
+% =============================================================================
+\section{Results}
+% =============================================================================
+
+\subsection{Model Comparison Overview}
+
+Table~\ref{tab:results} presents the main comparison across all three models.
+
+\begin{table}[H]
+\centering
+\caption{Model comparison results (N=200 speeches)}
+\label{tab:results}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{GPT-4o-mini} & \textbf{GPT-4.1-mini} & \textbf{GPT-4.1-nano} \\
+\midrule
+Total mentions extracted & 492 & 386 & 299 \\
+Mentions per speech & 2.46 & 1.93 & 1.50 \\
+\midrule
+\multicolumn{4}{l}{\textit{Quote Validation}} \\
+Valid quotes (\%) & 84.8 & \textbf{92.7} & 73.2 \\
+Hallucinated quotes (\%) & 15.2 & \textbf{7.3} & 26.8 \\
+Missing quotes (\%) & 0.0 & 0.0 & 0.0 \\
+\midrule
+\multicolumn{4}{l}{\textit{Mention Resolution}} \\
+Resolution rate (\%) & 42.1 & 53.9 & \textbf{65.9} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hallucination Analysis}
+
+The three models differed considerably in hallucination rates (Figure~\ref{fig:hallucination}). GPT-4.1-mini achieved the lowest rate at 7.3\% (28 fabricated quotes out of 386 mentions). GPT-4.1-nano produced the highest rate at 26.8\% (80 of 299 mentions), while GPT-4o-mini fell between them at 15.2\% (75 of 492 mentions).
+
+All models provided quotes for every mention. None returned empty quote fields. This indicates that the prompt requirement for verbatim quotes was followed, but quote accuracy varied by model.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/hallucination_comparison.pdf}
+\caption{Hallucination rates by model}
+\label{fig:hallucination}
+\end{figure}
+
+\subsection{Resolution Performance}
+
+Resolution rates correlated negatively with extraction volume (Figure~\ref{fig:resolution}). GPT-4.1-nano achieved the highest resolution rate (65.9\%) while extracting the fewest mentions (299). GPT-4o-mini had the lowest resolution rate (42.1\%) with the most extractions (492). GPT-4.1-mini fell in between with 53.9\% resolution on 386 mentions.
+
+One interpretation: models that extract more mentions may include borderline cases (partial names, ambiguous references) that are harder to resolve to specific MPs. More conservative extraction may focus on clearer mentions that match the gazetteer more easily. However, this pattern could also reflect other factors such as model-specific biases in how names are formatted.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/resolution_comparison.pdf}
+\caption{Mention resolution rates by model}
+\label{fig:resolution}
+\end{figure}
+
+\subsection{Cost Considerations}
+
+All models were run using the OpenAI Batch API, which offers a 50\% discount compared to standard API pricing \citep{openaipricing}. For GPT-4o-mini, the Batch API prices are \$0.075 per 1M input tokens and \$0.30 per 1M output tokens. Given that the 200 speeches averaged approximately 3,000 characters each, plus the system prompt (~8,000 characters), total input was roughly 2--3M tokens across all runs. With structured JSON outputs averaging 500--1,000 tokens per speech, the estimated total cost was under \$5 USD for all three models combined.
+
+When considering cost-effectiveness, the relevant metric is cost per valid mention, not raw cost. With GPT-4.1-nano's 26.8\% hallucination rate, about a quarter of its extractions would need manual review or filtering. Table~\ref{tab:cost} shows the effective yield after removing hallucinated mentions.
+
+\begin{table}[H]
+\centering
+\caption{Cost-adjusted extraction metrics}
+\label{tab:cost}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{GPT-4o-mini} & \textbf{GPT-4.1-mini} & \textbf{GPT-4.1-nano} \\
+\midrule
+Total mentions & 492 & 386 & 299 \\
+Valid mentions & 417 & 358 & 219 \\
+Effective yield (\%) & 84.8 & 92.7 & 73.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Discussion}
+% =============================================================================
+
+\subsection{Key Findings}
+
+The comparison reveals three key patterns:
+
+\textbf{1. Model choice affects hallucination rates.} The 3.7$\times$ difference between GPT-4.1-mini (7.3\%) and GPT-4.1-nano (26.8\%) shows that model selection matters for output reliability. Within the 4.1 series, the mini variant performed well while the nano variant performed poorly, suggesting that model size correlates with extraction accuracy in this task.
+
+\textbf{2. Extraction volume and resolution rate are inversely related.} Models extracting more mentions (GPT-4o-mini: 492) achieved lower resolution rates (42.1\%), while models extracting fewer mentions (GPT-4.1-nano: 299) achieved higher resolution (65.9\%). This may reflect a tradeoff between coverage and precision in the extraction step.
+
+\textbf{3. GPT-4.1-mini provides a reasonable balance.} With moderate extraction volume (386 mentions), the lowest hallucination rate (7.3\%), and mid-range resolution (53.9\%), GPT-4.1-mini is the recommended choice for this task when reliability is prioritized over extraction volume.
+
+\subsection{Design Decisions and Their Implications}
+
+Several methodological choices shaped the results:
+
+\subsubsection{Prompt Engineering}
+
+The v3 prompt includes explicit hallucination prevention instructions, requiring models to extract only names that appear verbatim in the text. This design favors precision over recall: some mentions may be missed, but fabricated extractions are reduced. Despite using identical prompts, hallucination rates varied across models, which indicates that prompt effectiveness depends on the model. I did not compare different prompt versions in this study.
+
+\subsubsection{Quote Validation as Ground Truth}
+
+Using quote presence as a validity check provides an automated alternative to manual annotation, but this approach has limitations. It only detects one type of error: fabricated quotes. A model could extract a real quote but misidentify the person mentioned, and this error would pass validation. The method also cannot identify missed mentions (false negatives), since it only evaluates what the model extracted, not what it failed to extract. Additionally, minor transcription variations in the source corpus (OCR errors, formatting differences) may cause false hallucination flags when the model produces a slightly different string than what appears in the database. Despite these limitations, quote validation provides a useful lower bound on extraction quality that requires no manual effort.
+
+\subsubsection{Surname-Only Extraction}
+
+Extracting surnames rather than requiring full names increases recall but complicates resolution when multiple MPs share a surname. The context-based disambiguation partially addresses this, but ambiguous cases remain.
+
+\subsection{Limitations}
+
+This study has several limitations that affect the generalizability of its findings. The most significant is the absence of gold-standard annotations. Without manual coding of a subset of speeches, I cannot calculate true precision and recall metrics. The quote validation method detects fabricated quotes but not other error types, so the reported hallucination rates represent a lower bound on total errors.
+
+The single-speaker focus is another constraint. By analyzing only Robert Fico's speeches, I control for speaking style but limit generalizability. Other speakers may use different rhetorical patterns, name-dropping frequencies, or reference styles that affect extraction difficulty. Similarly, Slovak parliamentary speech may pose unique challenges (morphological complexity, name declension) not present in other languages, making cross-linguistic generalization uncertain.
+
+There are also temporal and methodological constraints. LLM capabilities evolve rapidly through model updates and fine-tuning, so these results reflect January 2025 model versions and may not hold for future releases. Additionally, using temperature=0 maximizes reproducibility but may not reflect typical research use cases where some randomness is permitted.
+
+\subsection{Alternative Approaches}
+
+Several alternatives to this LLM-based approach exist, each with different tradeoffs. Traditional named entity recognition (NER) tools like SpaCy, Stanza, or fine-tuned BERT models could be applied to Slovak text. These approaches offer faster inference and more predictable behavior, but require either language-specific models (which may not exist for Slovak political entities) or substantial training data for fine-tuning.
+
+Dictionary-based methods offer another path. A gazetteer of known political actors combined with fuzzy string matching could identify mentions without any machine learning. This approach is transparent and deterministic but struggles with name variations, misspellings, and novel entities not in the dictionary.
+
+Fine-tuned LLMs represent a middle ground. Training a smaller model specifically on parliamentary data could improve accuracy while reducing per-query costs. However, this requires annotated training data and ongoing maintenance as new MPs enter parliament.
+
+Finally, hybrid approaches combine LLM extraction with rule-based validation. The LLM handles the flexible language understanding while post-processing rules filter implausible outputs. The quote validation method used in this study is one such hybrid: the LLM extracts, and a simple string-match rule validates.
+
+\subsection{Implications for Practice}
+
+Based on these results, I offer several recommendations for researchers using LLMs for political text analysis.
+
+First, validate your outputs. The quote validation method detected 7--27\% fabrication rates across models in this study, and it requires no manual annotation. Any extraction task that can require verbatim quotes benefits from this simple check. Even if quote validation is not applicable, researchers should build some form of automated validation into their pipelines rather than trusting LLM outputs at face value.
+
+Second, consider model tradeoffs carefully. GPT-4.1-mini's 7.3\% hallucination rate makes it preferable for reliability-focused applications, even though it extracts fewer mentions than GPT-4o-mini. The cost savings from smaller models may be offset by the labor costs of cleaning up fabricated data. For applications where errors are costly (e.g., building political network datasets for publication), the more reliable model is worth the modest reduction in extraction volume.
+
+Third, avoid the smallest models for extraction tasks. GPT-4.1-nano's 26.8\% hallucination rate is too high for most applications without substantial additional filtering. The nano-class models may be suitable for simple classification tasks but appear to lack the capacity for accurate information extraction from complex text.
+
+Finally, document your methodology for reproducibility. Record the exact prompt version used (the v3 prompt in this study included explicit hallucination prevention instructions), the model versions and API settings, and any random seeds used for sampling. I used seed 42 for data sampling to enable exact replication of the speech selection.
+
+\subsection{Future Work}
+
+The limitations identified in this study point toward several directions for future research that I intend to pursue.
+
+The most pressing need is gold-standard annotation. I plan to manually annotate a subset of speeches (50--100) to establish ground truth for precision and recall calculation. This would allow direct comparison with the quote validation proxy and reveal what proportion of errors the automated method misses. Manual annotation would also enable evaluation of mention-level accuracy beyond quote fabrication, such as whether the correct person was identified.
+
+I also plan to explore retrieval-augmented generation (RAG) approaches. By providing the model with retrieved context about Slovak MPs (biographical data, party affiliations, active periods), extraction accuracy might improve, particularly for ambiguous surname references. RAG could help ground the model's outputs in verified factual information rather than relying solely on its training data.
+
+Another direction is few-shot learning. The current v3 prompt uses zero-shot extraction with detailed instructions. Providing a small number of annotated examples (n-shot learning) in the prompt might improve extraction quality, especially for edge cases like institutional mentions or legislation references. Once gold-standard annotations exist, I can systematically test whether 1-shot, 3-shot, or 5-shot prompting reduces hallucination rates.
+
+Finally, extending the analysis beyond a single speaker would strengthen generalizability claims. Sampling speeches from multiple MPs across the political spectrum would reveal whether the observed model differences hold across different speaking styles and rhetorical patterns.
+
+% =============================================================================
+\section{Conclusion}
+% =============================================================================
+
+This study compared three LLM models for extracting political actor mentions from Slovak parliamentary speeches, introducing quote validation as a practical method for detecting hallucinations without manual annotation.
+
+The study makes three contributions. First, it provides an empirical comparison of LLM models on a political text extraction task, documenting hallucination rates that ranged from 7.3\% (GPT-4.1-mini) to 26.8\% (GPT-4.1-nano). This 3.7$\times$ difference demonstrates that model selection has substantial effects on output quality, information that is not available from model documentation alone.
+
+Second, it introduces and validates a quote validation methodology. By requiring verbatim quotes and checking their presence in the source text, researchers can assess extraction quality at scale without manual annotation. This approach is simple to implement, computationally cheap, and applicable to any extraction task where grounding in source text is desirable.
+
+Third, it offers practical recommendations based on empirical evidence. For political entity extraction where reliability matters, GPT-4.1-mini is preferable despite extracting fewer mentions than larger models. The smallest models (nano-class) produced too many hallucinations to be useful without substantial additional filtering, suggesting that researchers should not assume cost-performance scaling is linear.
+
+As LLMs become more common in social science research, validating their outputs is necessary. Quote validation is one approach suited to extraction tasks, but it represents only a starting point. This project will continue with gold-standard annotation to enable true precision/recall evaluation, experiments with RAG and few-shot learning to reduce hallucination rates, and extension to multiple speakers to test generalizability. The infrastructure and methodology developed here provide a foundation for these next steps toward reliable, scalable political text analysis.
+
+% =============================================================================
+% References
+% =============================================================================
+
+\begin{thebibliography}{9}
+
+\bibitem{grimmer2022}
+Grimmer, J., Roberts, M. E., \& Stewart, B. M. (2022).
+\textit{Text as Data: A New Framework for Machine Learning and the Social Sciences}.
+Princeton University Press.
+\url{https://press.princeton.edu/books/paperback/9780691207551/text-as-data}
+
+\bibitem{openai2023}
+OpenAI. (2023).
+GPT-4 Technical Report.
+\textit{arXiv preprint arXiv:2303.08774}.
+\url{https://arxiv.org/abs/2303.08774}
+
+\bibitem{wei2022}
+Wei, J., Tay, Y., Bommasani, R., et al. (2022).
+Emergent Abilities of Large Language Models.
+\textit{Transactions on Machine Learning Research}.
+\url{https://arxiv.org/abs/2206.07682}
+
+\bibitem{openaipricing}
+OpenAI. (2025).
+API Pricing.
+\url{https://openai.com/api/pricing/}
+
+\bibitem{mochtak2022}
+Mochtak, M. (2022).
+SVKCorp: Corpus of Debates in the National Council of the Slovak Republic, v1 (1994--2020).
+Zenodo.
+\url{https://doi.org/10.5281/zenodo.7020534}
+
+\bibitem{kopcan2025}
+Kop\v{c}an, J., Harvan, S., \& Suppa, M. (2025).
+The Brittle Compass: Navigating LLM Prompt Sensitivity in Slovak Migration Media Discourse.
+\textit{Proceedings of LowResNLP 2025}.
+\url{https://acl-bg.org/proceedings/2025/LowResNLP\%202025/pdf/2025.lowresnlp-1.10.pdf}
+
+\end{thebibliography}
+
+% =============================================================================
+% Appendix
+% =============================================================================
+
+\appendix
+\section{Code and Data Availability}
+
+All code and analysis materials for this project are available in a dedicated GitHub repository:
+
+\url{https://github.com/samharvan/text_as_data_nrsr}
+
+The repository contains:
+\begin{itemize}
+    \item Complete Jupyter notebook with reproducible analysis workflow
+    \item Extraction pipeline code with batch submission and result processing scripts
+    \item Processed results for all three models (JSON format)
+    \item Generated figures in PDF format
+    \item Sample dataset of 200 parliamentary speeches
+\end{itemize}
+
+The repository includes all necessary files to reproduce this study's results. Instructions for setup and execution are provided in the repository's README.
+
+\end{document}

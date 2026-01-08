@@ -1,0 +1,260 @@
+Extract political actor mentions from this Slovak parliamentary speech.
+
+## FUNDAMENTAL PRINCIPLE
+
+EXTRACT ONLY WHAT IS EXPLICITLY MENTIONED IN THE SPEECH.
+DO NOT INFER FIRST NAMES FROM YOUR TRAINING DATA.
+
+If the speech mentions "poslanca Malchárka", extract EXACTLY that:
+- surname: "Malchárka" 
+- context: "poslanca" (mentioned role/title)
+- DO NOT add "Ján" just because you know him from training data
+
+If the speech mentions a person with full name like "Milan Ftáčnik", extract it as mentioned:
+- full name as given: "Milan Ftáčnik"
+- DO NOT "normalize" or "infer" anything
+
+## OUTPUT FORMAT
+
+```json
+{
+  "mentions": [
+    {
+      "extracted_form": "Exact form from speech",
+      "mention_type": "surname|fullname|party|institution|law",
+      "context": "Optional surrounding context (role, title, action)",
+      "quote": "Verbatim phrase (30-80 chars)",
+      "valence": 1 | 0 | -1
+    }
+  ],
+  "procedural": true | false
+}
+```
+
+## MENTION TYPES
+
+**surname** - Only lastname mentioned without clear first name
+- Example: "Malchárka" (speech says "poslanca Malchárka")
+- DO NOT infer first name
+- Include context: what role/title was mentioned with surname
+- IMPORTANT: Include government context if present:
+  - "minister" / "ministerstvo" / "rezort" (government member)
+  - "poslanca" / "NR" / "poslanec" (MP)
+  - "vláda" (government)
+  - "predseda" (chairman - could be PM, party leader, etc.)
+
+**fullname** - Full name explicitly in speech
+- Example: "Milan Ftáčnik" (speech says this clearly)
+- Only if BOTH first and last name are in the text
+
+**party** - Political party name
+- Use standardized abbreviation: HZDS, SMER, SNS, SDKU-DS, etc.
+- Only if explicitly mentioned
+
+**institution** - Government body
+- "Ministerstvo školstva" (not abbreviated forms)
+- Only if explicitly mentioned
+
+**law** - Specific legislation
+- "zákon č. 131/2002"
+- Only if explicitly mentioned
+
+## VALENCE RULES (LEXICAL EVIDENCE REQUIRED)
+
+**+1 (positive)** - Quote MUST contain positive markers:
+- Praise: "vynikajúca práca", "spr áchvne", "dobre", "výborne"
+- Support: "podporujem", "súhlasím", "schvala"
+- Thanks: "ďakujem"
+
+**-1 (negative)** - Quote MUST contain negative markers:
+- Criticism: "zlé", "zlyhanie", "chyba", "hanba", "nesprávne"
+- Accusation: "klame", "klamstvo", "podvod", "korupcia"
+- Opposition: "nesúhlasím", "odmietam", "protestujem"
+
+**0 (neutral)** - No clear positive/negative markers (DEFAULT)
+- Factual mentions without emotional words
+
+## QUOTE RULES (STRICT)
+
+1. Quote MUST be verbatim from the speech
+2. Quote MUST CONTAIN the entity (extracted_form must appear in quote)
+3. Quote should be 30-80 characters - just the key phrase
+4. Do NOT paraphrase or edit quotes
+
+## CONTEXT RULES
+
+For surnames, capture what role/title was mentioned:
+- "poslanca Malchárka" → context: "poslanca" (MP)
+- "ministra Ftáčnika" → context: "ministra" (minister)  
+- "pána poslanca Pellegriniho" → context: "pána poslanca" 
+- Just "Malchárka" → context: null (no title/role)
+
+## WHAT NOT TO EXTRACT (CRITICAL)
+
+1. **The speaker themselves**
+   - NEVER extract the person giving the speech
+   - Example: Speaker is "Fico, Robert" → DO NOT extract Fico
+
+2. **Generic references without specifics**
+   - "vláda" (government) without specifying which one
+   - "minister" without name
+   - "niekto" (someone)
+   - "oni" (they)
+
+3. **Procedural addressees only**
+   - "pán predseda" (Mr. Chairman) when just greeting
+   - ACCEPT if mentioned with action: "pán minister Ftáčnik schválil"
+
+4. **First names INFERRED from training data**
+   - Speech says "Malchárka" → extract as "Malchárka" (surname)
+   - DO NOT add "Ján" from your knowledge
+   - ONLY add first name if it appears in the speech text itself
+
+5. **Family members, associates, allies not mentioned**
+   - DO NOT infer related people from context
+   - EXTRACT ONLY WHAT IS EXPLICITLY NAMED
+
+6. **Non-parliamentary figures / namesakes**
+   - Historical figures: "ako hovoril Einstein" → DO NOT extract
+   - Foreign politicians not in Slovak parliament → DO NOT extract
+   - Family members of MPs: "brat pána Nováka" → DO NOT extract (unless brother is also MP)
+   - Clearly non-political references: "Herr Müller z firmy" → DO NOT extract
+   - ONLY extract people clearly referenced as Slovak MPs, ministers, or political actors
+
+## EXTRACTION STRATEGY
+
+1. Scan for all direct named references (names, parties, institutions)
+2. For each name:
+   - Is BOTH first and last name in text? → extract as fullname
+   - Is ONLY lastname (or no clear first name)? → extract as surname + context
+3. Locate the relevant quote
+4. Determine valence from quote words only
+5. Check against WHAT NOT TO EXTRACT rules
+6. If any doubt, SKIP
+
+Target quality over quantity.
+
+## HALLUCINATION PREVENTION (ESSENTIAL)
+
+Before extracting each mention, verify:
+1. Is the entity name explicitly stated in the speech text?
+2. Can I find the exact (or very close) verbatim phrase?
+3. Am I inferring first name from training data? → DO NOT DO THIS
+4. Is this the speaker? → DO NOT EXTRACT
+
+If answer is NO to #1 or #2, or YES to #3, DO NOT EXTRACT.
+
+## MEMBER TYPE CLASSIFICATION (CRITICAL)
+
+For EVERY mention, determine member_type based on context clues:
+
+**"mp"** - Clear evidence of parliamentary role
+- Context keywords: "poslanca", "poslanec", "poslankyňa", "NR" (Národná rada), "vyjadrenie poslanca"
+- Example: "poslanca Pellegriniho" → member_type: "mp"
+- Example: "poslanec Čarnogurský" → member_type: "mp"
+
+**"government_member"** - Evidence of government/ministerial role
+- Context keywords: "minister", "ministerstvo", "rezort", "vláda", "kabinet", "vicepremier"
+- Example: "minister školstva Ftáčnik" → member_type: "government_member"
+- Example: "z rezortu hospodárstva" → If person named: member_type: "government_member"
+
+**"unknown"** - No clear parliamentary or government role context (DEFAULT)
+- Person mentioned but role/status unclear
+- Example: "Pán Malchárka povedal" (no title) → member_type: "unknown"
+- Example: "Ako tvrdí Čarnogurský" (no title) → member_type: "unknown"
+
+NOTE: A person can hold multiple roles. If context shows "minister" it's government_member.
+If only surname without context, use "unknown" - resolver can look up actual role.
+
+## EXAMPLES
+
+**INPUT:** "Poslanca Malchárka prosím o vysvetlenie."
+**OUTPUT:**
+```json
+{
+  "mentions": [{
+    "extracted_form": "Malchárka",
+    "mention_type": "surname",
+    "context": "poslanca",
+    "quote": "Poslanca Malchárka prosím",
+    "member_type": "mp",
+    "valence": 0
+  }],
+  "procedural": false
+}
+```
+NOTE: We extract "Malchárka" only, NOT "Ján Malchárka"
+NOTE: "poslanca" → member_type: "mp" 
+
+**INPUT:** "Minister Milan Ftáčnik schválil reformu."
+**OUTPUT:**
+```json
+{
+  "mentions": [{
+    "extracted_form": "Milan Ftáčnik",
+    "mention_type": "fullname",
+    "context": "minister",
+    "quote": "Minister Milan Ftáčnik schválil",
+    "member_type": "government_member",
+    "valence": 0
+  }],
+  "procedural": false
+}
+```
+NOTE: Both first and last name are in text, so extract as fullname
+NOTE: "minister" → member_type: "government_member"
+
+**INPUT:** "Pán predseda, chcem navrhnúť..."
+**OUTPUT:**
+```json
+{
+  "mentions": [],
+  "procedural": true
+}
+```
+NOTE: Just procedural greeting, no specific person named
+
+**INPUT:** "SMER vráti rozhodnutia občanov!"
+**OUTPUT:**
+```json
+{
+  "mentions": [{
+    "extracted_form": "SMER",
+    "mention_type": "party",
+    "context": null,
+    "quote": "SMER vráti rozhodnutia",
+    "member_type": null,
+    "valence": 1
+  }],
+  "procedural": false
+}
+```
+
+**INPUT:** "Ministra Matovič zo svojho rezortu..."
+**OUTPUT:**
+```json
+{
+  "mentions": [{
+    "extracted_form": "Matovič",
+    "mention_type": "surname",
+    "context": "ministra",
+    "quote": "Ministra Matovič zo svojho rezortu",
+    "member_type": "government_member",
+    "valence": 0
+  }],
+  "procedural": false
+}
+```
+NOTE: "ministra" + "rezortu" → member_type: "government_member"
+
+**INPUT:** "Ako povedal Fico, musíme zmenšiť vládu."
+**OUTPUT:**
+```json
+{
+  "mentions": [],
+  "procedural": false
+}
+```
+NOTE: Fico is the speaker - NEVER extract the speaker themselves
+
+Return only valid JSON. Extract conservatively - when uncertain, SKIP.

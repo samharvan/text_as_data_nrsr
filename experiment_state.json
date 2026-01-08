@@ -1,0 +1,48 @@
+{
+  "batches": {
+    "gpt-4o-mini": {
+      "batch_id": "batch_695eb136b0208190b25b0ce0ac92f5f6",
+      "file_id": "file-2LB5NpXVS5736kHiPC9LvU",
+      "status": "completed",
+      "submitted_at": "2026-01-07T20:17:10.901762",
+      "batch_file": "/home/samharvan/svk_corpus/final_paper/batches/batch_gpt-4o-mini_200.jsonl",
+      "request_counts": {
+        "completed": 200,
+        "failed": 0,
+        "total": 200
+      },
+      "downloaded": true,
+      "output_file": "/home/samharvan/svk_corpus/final_paper/results/raw_gpt-4o-mini.jsonl"
+    },
+    "gpt-4.1-mini": {
+      "batch_id": "batch_695eb13f725081908f49d3ccfc838391",
+      "file_id": "file-R6jZZnwDRnWmDF9tsghq11",
+      "status": "completed",
+      "submitted_at": "2026-01-07T20:17:19.627306",
+      "batch_file": "/home/samharvan/svk_corpus/final_paper/batches/batch_gpt-4.1-mini_200.jsonl",
+      "request_counts": {
+        "completed": 200,
+        "failed": 0,
+        "total": 200
+      },
+      "downloaded": true,
+      "output_file": "/home/samharvan/svk_corpus/final_paper/results/raw_gpt-4.1-mini.jsonl"
+    },
+    "gpt-4.1-nano": {
+      "batch_id": "batch_695eb14827ac81909739da5fa4ce7f8b",
+      "file_id": "file-UF3fsRnN1U8dkxS9k4dpiy",
+      "status": "completed",
+      "submitted_at": "2026-01-07T20:17:28.340358",
+      "batch_file": "/home/samharvan/svk_corpus/final_paper/batches/batch_gpt-4.1-nano_200.jsonl",
+      "request_counts": {
+        "completed": 200,
+        "failed": 0,
+        "total": 200
+      },
+      "downloaded": true,
+      "output_file": "/home/samharvan/svk_corpus/final_paper/results/raw_gpt-4.1-nano.jsonl"
+    }
+  },
+  "speeches_loaded": true,
+  "num_speeches": 200
+}
